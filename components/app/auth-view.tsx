@@ -1,6 +1,6 @@
 "use client";
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Gift, Loader2, Repeat2, X } from "lucide-react";
+import { ArrowLeftRight, BookOpen, Gift, Loader2, ShoppingCart, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import "./welcome.css";
@@ -55,18 +55,10 @@ export function AuthView({ onLogin }: { onLogin: (email: string, password: strin
         <p>Compra, presta y dona materiales en ITESA.</p>
         {screen === 'welcome' && <div className="loop-hero-actions"><Button onClick={() => navigate('register')}>Crear cuenta</Button><Button variant="outline" onClick={() => navigate('login')}>Iniciar sesión</Button></div>}
       </section>
-      {screen === 'welcome' ? <section className="loop-materials" aria-hidden="true">
-        <div className="loop-materials-heading"><span>DE MANO EN MANO</span><ArrowUpRight /></div>
-        <div className="loop-study-scene">
-          <div className="loop-scene-shadow" />
-          <div className="loop-study-book loop-study-book-bottom"><span>Ideas que se comparten.</span><i /></div>
-          <div className="loop-study-book loop-study-book-top"><span>Un nuevo capítulo.</span><i /></div>
-          <div className="loop-notebook"><div className="loop-notebook-binding" /><span className="loop-notebook-label">CAMPUS<br /><strong>Ideas en<br />movimiento.</strong><span className="loop-notebook-rule" /><small>APRENDE · COMPARTE · CONECTA</small></span><Repeat2 className="loop-notebook-mark" /></div>
-          <div className="loop-pencil" />
-          <div className="loop-material-tag"><Gift /><span>Otra vida.<br /><strong>Más posibilidades.</strong></span></div>
-          <span className="loop-scene-spark loop-scene-spark-one">✳</span><span className="loop-scene-spark loop-scene-spark-two">+</span>
-        </div>
-        <div className="loop-materials-caption"><span>Lo que compartes<br /><strong>puede ser el siguiente comienzo.</strong></span><span className="loop-caption-arrow"><ArrowUpRight /></span></div>
+      {screen === 'welcome' ? <section className="loop-exchange-art" aria-hidden="true">
+        <div className="loop-symbol loop-symbol-shop"><ShoppingCart strokeWidth={1.35} /></div>
+        <div className="loop-symbol loop-symbol-gift"><Gift strokeWidth={1.35} /></div>
+        <div className="loop-symbol loop-symbol-loan"><BookOpen strokeWidth={1.35} /><ArrowLeftRight className="loop-loan-arrows" strokeWidth={1.6} /></div>
       </section>
       : <section className="loop-auth-card" aria-labelledby="loop-auth-title"><button className="loop-close" type="button" aria-label="Volver a bienvenida" disabled={busy} onClick={() => navigate('welcome')}><X /></button>
         <h2 id="loop-auth-title" ref={title} tabIndex={-1}>{screen === 'register' ? 'Crea tu cuenta.' : 'Entra a Campus Loop.'}</h2>
