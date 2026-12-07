@@ -19,7 +19,7 @@ export async function POST(request: Request) {
 }
 export async function GET(request: Request) {
   try { return NextResponse.json({ user: await requireSession(request) }, { headers: { "Cache-Control": "no-store" } }); }
-  catch { return NextResponse.json({ error: "Inicia sesión para continuar." }, { status: 401 }); }
+  catch (error) { return NextResponse.json({ error: error instanceof AccessError ? error.message : "No se pudo consultar la sesión." }, { status: error instanceof AccessError ? error.status : 503, headers:{"Cache-Control":"no-store"} }); }
 }
 export async function DELETE(request: Request) {
   try {

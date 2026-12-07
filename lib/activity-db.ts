@@ -1,6 +1,13 @@
 import "server-only";
 import { db } from "./users-db";
 import type { ActivityEvent } from "./activity-types";
+import { AccessError } from "./session";
+export async function deleteActivity(userId: number, id: unknown) {
+  if (typeof id !== 'string' || !/^server-[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id.slice(7)))) throw new AccessError('Registro inválido.',400);
+  await prepareActivity();
+  const result = await db().prepare('DELETE FROM activity_events WHERE id=? AND user_id=?').bind(Number(id.slice(7)),userId).run();
+  if (!result.meta.changes) throw new AccessError('El registro no existe en tu historial.',404);
+}
 export async function prepareActivity() {
   await db().prepare(`CREATE TABLE IF NOT EXISTS activity_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, category TEXT NOT NULL,

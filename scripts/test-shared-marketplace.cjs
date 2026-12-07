@@ -78,6 +78,44 @@ function load(name) {
  const demo=(await donations.getPublicDonations(a)).find(o=>o.demo&&o.donorId===a.id);await donations.deletePublicDonation(a,demo.id);assert.ok(!(await donations.getPublicDonations(a)).some(o=>o.title===demo.title));
  const sessions=load('session'),token=await sessions.createSession(a.id);const req=()=>new Request('https://campus.test/api/session',{headers:{cookie:'campus_session='+token}});
  assert.equal((await sessions.requireSession(req())).id,a.id);assert.equal((await sessions.requireSession(req())).id,a.id);await sessions.deleteSession(req());await assert.rejects(sessions.requireSession(req()),e=>e.status===401);
+
+ // History deletion is private and must not alter an article or another user's events.
+ const activity=load('activity-db');const before=(await activity.getActivity(a.id));assert.ok(before.length);
+ await assert.rejects(activity.deleteActivity(b.id,before[0].id),e=>e.status===404);
+ await activity.deleteActivity(a.id,before[0].id);assert.ok(!(await activity.getActivity(a.id)).some(e=>e.id===before[0].id));
+ await assert.rejects(activity.deleteActivity(a.id,'server-1 OR 1=1'),e=>e.status===400);
+ // Hide, resolve without blocking, reopen and restore remain usable after resolution.
+ for(const mode of ['Venta','Préstamo']){
+   await listings.createListing(a,{...draft,mode,price:50,title:'Moderación '+mode});
+   const target=(await listings.getListings(a)).find(l=>l.title==='Moderación '+mode);
+   await reports.reportListing(b,target.id);const report=(await reports.getReports(admin)).find(r=>r.target===target.title);
+   await assert.rejects(reports.resolveReport(b,report.id,'delete'),e=>e.status===403);
+   await reports.resolveReport(admin,report.id,'hide');assert.ok(!(await listings.getListings(b)).some(l=>l.id===target.id));
+   await reports.resolveReport(admin,report.id,'dismiss');assert.ok((await listings.getListings(b)).some(l=>l.id===target.id));
+   await reports.resolveReport(admin,report.id,'reopen');assert.equal((await reports.getReports(admin)).find(r=>r.id===report.id).resolved,false);
+   await reports.resolveReport(admin,report.id,'hide');await reports.resolveReport(admin,report.id,'restore');
+   if(mode==='Préstamo'){await listings.changeListing(b,{id:target.id,action:'request'});await listings.changeListing(a,{id:target.id,action:'lend',recipientId:b.id});}
+   await reports.resolveReport(admin,report.id,'delete');assert.ok(!(await listings.getListings(a)).some(l=>l.id===target.id));
+   if(mode==='Préstamo'){const retained=(await loans.getLoans(b)).loans.find(l=>l.listingId===target.id);assert.ok(retained);await loans.confirmReturn(b,retained.id);await loans.confirmReturn(a,retained.id);}
+ }
+ await donations.publishDonation(a,{...draft,title:'Donación reportada'});
+ const targetOffer=(await donations.getPublicDonations(b)).find(o=>o.title==='Donación reportada');
+ assert.equal(await reports.reportListing(b,targetOffer.id,'donation'),true);assert.equal(await reports.reportListing(b,targetOffer.id,'donation'),false);
+ const donationReport=(await reports.getReports(admin)).find(r=>r.target===targetOffer.title);assert.ok(donationReport.id<0);assert.equal(donationReport.mode,'Donación');
+ await reports.resolveReport(admin,donationReport.id,'hide');assert.ok(!(await donations.getPublicDonations(b)).some(o=>o.id===targetOffer.id));
+ await assert.rejects(donations.actOnPublicDonation(b,{id:targetOffer.id,action:'request'}),e=>e.status===409);
+ await reports.resolveReport(admin,donationReport.id,'restore');await donations.actOnPublicDonation(b,{id:targetOffer.id,action:'request'});
+ await reports.resolveReport(admin,donationReport.id,'hide');
+ await assert.rejects(donations.actOnPublicDonation(a,{id:targetOffer.id,action:'select',recipientId:b.id}),e=>e.status===409);
+ await reports.resolveReport(admin,donationReport.id,'dismiss');await donations.actOnPublicDonation(a,{id:targetOffer.id,action:'select',recipientId:b.id});
+ const agreement=database.prepare('SELECT donation_id FROM public_donations WHERE id=?').get(targetOffer.id).donation_id;
+ await reports.resolveReport(admin,donationReport.id,'delete');assert.ok(!(await donations.getPublicDonations(a)).some(o=>o.id===targetOffer.id));
+ assert.ok(database.prepare('SELECT id FROM donations WHERE id=?').get(agreement));
+ assert.equal(database.prepare('SELECT COUNT(*) AS n FROM donation_reports WHERE offer_id=?').get(targetOffer.id).n,0);
+ const expiredToken=await sessions.createSession(c.id);const expiredReq=()=>new Request('https://campus.test/api/session',{headers:{cookie:'campus_session='+expiredToken}});
+ await users.updateUser(admin.id,c.id,{status:'Suspendido'});await assert.rejects(sessions.requireSession(expiredReq()),e=>e.status===401);
+ await users.updateUser(admin.id,c.id,{status:'Activo'});await users.deleteUser(admin.id,c.id);await assert.rejects(sessions.requireSession(expiredReq()),e=>e.status===401);
+ console.log('PASS: private history deletion, moderation restore/reopen/delete across all modes, retained agreements, revoked suspended/deleted sessions.');
  console.log('PASS: deletion ownership, permanent removal, image/request/report cleanup, demo deletion persistence, retained loan tracking, session recovery and logout.');
  console.log('PASS: shared listings and images, invalid periods, ownership, requests, exclusive lending, two-party returns, persistent unread counts, privacy, public donation photos and shared moderation.');database.close();
 })().catch(e=>{console.error(e);process.exitCode=1;});

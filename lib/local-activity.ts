@@ -1,5 +1,9 @@
 import type { ActivityEvent } from "./activity-types";
 const key=(userId:number)=>`campus-loop-activity-${userId}`;
+export function deleteLocalActivity(userId:number,id:string){
+  localStorage.setItem(key(userId),JSON.stringify(readLocalActivity(userId).filter(event=>event.id!==id)));
+  window.dispatchEvent(new Event('campus-activity'));
+}
 export function readLocalActivity(userId:number):ActivityEvent[]{
   try{const rows=JSON.parse(localStorage.getItem(key(userId))||'[]');return Array.isArray(rows)?rows.filter(r=>r&&typeof r.id==='string'&&typeof r.occurredAt==='string'):[];}catch{return [];}
 }
