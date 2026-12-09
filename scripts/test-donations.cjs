@@ -78,6 +78,15 @@ function load(name) {
  const response=await exports.POST(new Request('http://localhost/api/donations',{method:'POST',headers:{origin:'http://localhost',cookie:`campus_session=${token}`},body:JSON.stringify({...input,recipientId:c.id,donorId:b.id})}));
  assert.equal(response.status,201);
  assert.equal((await donations.getDonations(c))[0].donorId,a.id);
+
+ await donations.createDonation(a,{...input,recipientId:c.id,title:'Destinatario eliminado'});
+ await donations.createDonation(c,{...input,recipientId:a.id,title:'Donante eliminado'});
+ const orphanIds=(await donations.getDonations(a)).filter(d=>['Destinatario eliminado','Donante eliminado'].includes(d.title)).map(d=>d.id);
+ assert.equal(orphanIds.length,2);
+ database.prepare('DELETE FROM users WHERE id=?').run(c.id);
+ assert.ok(!(await donations.getDonations(a)).some(d=>orphanIds.includes(d.id)));
+ for(const orphanId of orphanIds)assert.ok(database.prepare('SELECT id FROM donations WHERE id=?').get(orphanId));
+ console.log('PASS: deleted-account donations disappear from the list without deleting agreements.');
  database.close();
  console.log('PASS: shared donation records, privacy, recipient validation, authenticated donor, acceptance, rejection, cancellation, two-party delivery, invalid transitions, concurrent changes, suspended recipients and origin protection.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

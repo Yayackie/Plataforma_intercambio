@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { readApiResponse } from "@/lib/api-response";
 import { DeleteConfirmation } from "./delete-confirmation";
 import { PublicDonations } from "./public-donations";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import type { Donation, DonationAction } from "@/lib/donation-types";
 type Person = { id: number; name: string; email: string };
 async function api<T>(body?: object, publicOffer = false): Promise<T> {
   const response = await fetch(publicOffer ? "/api/donations/public" : "/api/donations", body ? { method: "action" in body ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
-  const data = await response.json() as T & { error?: string };
+  const data = await readApiResponse<T & { error?: string }>(response);
   if (!response.ok) throw new Error(data.error || "No se pudo completar la operación.");
   return data;
 }
@@ -24,18 +25,25 @@ export function DonationsView({ userId, onSearch, onContact, onCreate }: { onCre
   const [deleteTarget,setDeleteTarget]=useState<Donation>();
   const [confirmation, setConfirmation] = useState<{ item: Donation; action: DonationAction; label: string }>();
 
-  const lock = useRef(false), generation = useRef(0);
+  const lock = useRef(false), generation = useRef(0), loaded = useRef(false);
+  const [syncError,setSyncError]=useState("");
   useEffect(() => {
-    let active = true;
-    async function refresh() {
-      if (lock.current) return;
-      const version = generation.current;
-      try { const result = await api<{ donations: Donation[] }>(); if (active && version === generation.current) { setItems(result.donations); setError(""); } }
-      catch (e) { if (active) setError(e instanceof Error ? e.message : "No se pudieron cargar las donaciones."); }
-      finally { if (active) setLoading(false); }
+    let active=true,failures=0;
+    let timer:ReturnType<typeof setTimeout>;
+    async function refresh(){
+      if(!active)return;
+      if(!lock.current){
+        const version=generation.current;
+        try{
+          const result=await api<{donations:Donation[]}>();
+          if(!Array.isArray(result.donations))throw Error('Respuesta inválida');
+          if(active&&version===generation.current){setItems(result.donations);loaded.current=true;failures=0;setSyncError('');}
+        }catch{if(active&&version===generation.current){failures++;if(!loaded.current||failures>=3)setSyncError('No se pudo actualizar. Volveremos a intentarlo automáticamente.');}}
+        finally{if(active)setLoading(false);}
+      }
+      if(active)timer=setTimeout(refresh,8000);
     }
-    void refresh(); const timer = setInterval(refresh, 2000);
-    return () => { active = false; clearInterval(timer); };
+    void refresh();return()=>{active=false;clearTimeout(timer);};
   }, []);
   async function change(body: object) {
     if (lock.current) return;
@@ -66,7 +74,7 @@ export function DonationsView({ userId, onSearch, onContact, onCreate }: { onCre
     {tab!=="explore"&&<div className="donation-purpose"><strong>{tab==="sent"?"Lo que tú ofreces":"Lo que quieres recibir"}</strong><p>{tab==="sent"?"Administra tus artículos, elige a quién donar y confirma tus entregas.":"Revisa lo que solicitaste, acepta propuestas y confirma cuando recibas un artículo."}</p></div>}
     <PublicDonations onContact={onContact} userId={userId} mode={tab === "explore" ? "explore" : tab === "sent" ? "mine" : "requests"} revision={revision} />
     {tab !== "explore" && <><div className="donation-deliveries-heading"><div><h2>{tab==="sent"?"Entregas que hago":"Donaciones para mí"}</h2><p>{tab==="sent"?"Confirma cuando hayas entregado el artículo.":"Acepta o rechaza la propuesta. Confirma la recepción después de recibir el artículo."}</p></div><div className="donation-status-tabs" aria-label="Filtrar entregas"><Button variant={!finished?"default":"outline"} aria-pressed={!finished} onClick={()=>setFinished(false)}>En curso ({related.filter(d=>!completed(d)).length})</Button><Button variant={finished?"default":"outline"} aria-pressed={finished} onClick={()=>setFinished(true)}>Finalizadas ({related.filter(completed).length})</Button></div></div>
-    {error && <p role="alert">{error}</p>}{loading ? <p role="status">Cargando donaciones…</p> : !error && !visible.length ? <div className="empty-state"><p>{finished?"No tienes donaciones finalizadas.":tab==="sent"?"Cuando envíes una propuesta o elijas a alguien, la entrega aparecerá aquí.":"Cuando alguien te elija o te ofrezca un artículo, lo verás aquí."}</p></div> : null}
+    {error && <p role="alert">{error}</p>}{syncError&&<p role="status">{syncError}</p>}{loading ? <p role="status">Cargando donaciones…</p> : loaded.current && !visible.length ? <div className="empty-state"><p>{finished?"No tienes donaciones finalizadas.":tab==="sent"?"Cuando envíes una propuesta o elijas a alguien, la entrega aparecerá aquí.":"Cuando alguien te elija o te ofrezca un artículo, lo verás aquí."}</p></div> : null}
     <div className="loan-grid">{visible.map(d => {
       const donor = d.donorId === userId;
       const actions: {action: DonationAction; label: string}[] = donor

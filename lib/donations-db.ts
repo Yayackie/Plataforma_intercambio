@@ -23,7 +23,7 @@ export async function getDonations(actor: UserAccount): Promise<Donation[]> {
   const rows = await db().prepare(`SELECT d.*, im.image, COALESCE(a.name,'Cuenta eliminada') AS donor_name,
     COALESCE(b.name,'Cuenta eliminada') AS recipient_name FROM donations d
     LEFT JOIN direct_donation_images im ON im.donation_id=d.id LEFT JOIN users a ON a.id=d.donor_id LEFT JOIN users b ON b.id=d.recipient_id
-    WHERE (d.donor_id=? OR d.recipient_id=?) AND NOT EXISTS
+    WHERE (d.donor_id=? OR d.recipient_id=?) AND a.id IS NOT NULL AND b.id IS NOT NULL AND NOT EXISTS
       (SELECT 1 FROM dismissed_donations x WHERE x.donation_id=d.id AND x.user_id=?)
     ORDER BY d.id DESC`).bind(actor.id, actor.id, actor.id).all<Record<string, unknown>>();
   return rows.results.map(r => ({ id: Number(r.id), title: String(r.title), description: String(r.description),
