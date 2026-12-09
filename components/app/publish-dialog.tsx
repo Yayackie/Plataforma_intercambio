@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Camera, ChevronLeft, ChevronRight, PackagePlus, Pencil, X } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,9 @@ export function PublishDialog({onCreate,initialListing,defaultMode="Venta",editi
  function initial(){return {title:initialListing?.title??"",description:initialListing?.description??"",category:initialListing?.category??categories[0]??"",condition:initialListing?.condition??"Bueno",mode:initialListing?.mode??defaultMode,price:String(initialListing?.price??""),returnDays:String(initialListing?.returnDays??7),career:initialListing?.career??careers[0]??"",semester:String(initialListing?.semester??1),images:initialListing?.images??(initialListing?.image?[initialListing.image]:[])};}
  const [draft,setDraft]=useState(initial),[open,setOpen]=useState(false),[step,setStep]=useState(1),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const [audience,setAudience]=useState<'public'|'direct'>('public'),[person,setPerson]=useState<Person>(),[query,setQuery]=useState(''),[people,setPeople]=useState<Person[]>([]),[searching,setSearching]=useState(false);
+ const searchRef=useRef(onSearch);
+ // Parent polling refreshes callbacks, but must not restart a recipient search.
+ useEffect(()=>{searchRef.current=onSearch;},[onSearch]);
  useEffect(()=>{
   let active=true;
   const timer=setTimeout(()=>{
@@ -25,14 +28,14 @@ export function PublishDialog({onCreate,initialListing,defaultMode="Venta",editi
     setSearching(true);
     void (async()=>{try{
       let result:Person[];
-      if(onSearch)result=await onSearch(query);
+      if(searchRef.current)result=await searchRef.current(query);
       else{const r=await fetch('/api/people?q='+encodeURIComponent(query));const data=await r.json() as {error?:string;people:Person[]};if(!r.ok)throw Error(data.error||'No se pudo buscar.');result=data.people;}
       if(active)setPeople(result);
     }catch(e){if(active)setError(e instanceof Error?e.message:'No se pudo buscar.');}
     finally{if(active)setSearching(false);}})();
   },300);
   return()=>{active=false;clearTimeout(timer);};
- },[query,open,draft.mode,audience,person,onSearch]);
+ },[query,open,draft.mode,audience,person]);
  function validate(){if(!draft.title.trim()||!draft.description.trim())return 'Completa el nombre y la descripción.';if(draft.mode!=="Donación"&&(!draft.category||!draft.career))return 'Selecciona una categoría y carrera.';if(step>=2){if(draft.mode==='Venta'&&(draft.price.trim()===''||!Number.isFinite(Number(draft.price))||Number(draft.price)<0||Number(draft.price)>10000000))return 'Indica un precio válido entre $0 y $10,000,000.';if(draft.mode==='Préstamo'&&(!Number.isInteger(Number(draft.returnDays))||Number(draft.returnDays)<1||Number(draft.returnDays)>365))return 'Indica un plazo entre 1 y 365 días.';if(draft.mode==='Donación'&&audience==='direct'&&!person)return 'Selecciona a la persona que recibirá la propuesta.';}return '';}
  async function next(){const message=validate();if(message){setError(message);return;}setError('');if(step<3){setStep(step+1);return;}setBusy(true);try{await onCreate({title:draft.title.trim(),description:draft.description.trim(),category:draft.category,condition:draft.condition,mode:draft.mode,price:draft.mode==='Venta'?Number(draft.price):undefined,returnDays:draft.mode==='Préstamo'?Number(draft.returnDays):undefined,career:draft.career,semester:Number(draft.semester),images:draft.images,image:draft.images[0],status:initialListing?.status??'Disponible',recipientId:draft.mode==='Donación'&&audience==='direct'?person?.id:undefined});setOpen(false);}catch(e){setError(e instanceof Error?e.message:'No se pudo guardar.');}finally{setBusy(false);}}
  return <Dialog open={open} onOpenChange={value=>{if(busy)return;if(value){setDraft(initial());setStep(1);setError('');setAudience('public');setPerson(undefined);setQuery('');}setOpen(value);}}><DialogTrigger asChild><Button variant={editing?'outline':'default'} className={editing?'edit-publication':'publish-button'}>{editing?<Pencil/>:<PackagePlus/>}{editing?'Editar publicación':initialListing?'Revisar y compartir':'Publicar artículo'}</Button></DialogTrigger><DialogContent className="publish-modal sm:max-w-[640px]"><DialogHeader><DialogTitle>{editing?'Editar publicación':'Publicar artículo'}</DialogTitle><DialogDescription>Describe tu artículo, elige la modalidad y revisa antes de guardar.</DialogDescription></DialogHeader><div className="stepper" aria-label={'Paso '+step+' de 3'}>{['Artículo','Modalidad','Revisar'].map((label,i)=><span key={label} className={step>=i+1?'active':''}>{i+1} · {label}</span>)}</div><fieldset disabled={busy} className="publication-fields">
