@@ -83,7 +83,7 @@ export function useMarketplace(currentUser: UserAccount | null) {
   async function addListing(listing: Omit<Listing, "id" | "owner" | "mine" | "accent" | "icon">) {
     if(!currentUser)throw Error('Inicia sesión para publicar.');
     generation.current++;const actor=actorRef.current;
-    if(listing.mode==='Donación') {await api('/api/donations/public',{method:'POST',body:JSON.stringify(listing)});return;}
+    if(listing.mode==='Donación') {await api(listing.recipientId?'/api/donations':'/api/donations/public',{method:'POST',body:JSON.stringify(listing)});return;}
     const result=await api<{listings:Listing[]}>('/api/listings',{method:'POST',body:JSON.stringify(listing)});
     generation.current++;if(actorRef.current===actor)setListings(result.listings);
   }
@@ -135,5 +135,5 @@ export function useMarketplace(currentUser: UserAccount | null) {
   async function toggleUser(actorId: number, user: UserAccount, adminPassword?:string) { return updateUser(actorId, user.id, { status: user.status === "Activo" ? "Suspendido" : "Activo" }, adminPassword); }
   async function deleteUser(actorId: number, id: number, adminPassword?:string) { await api(`/api/users/${id}`, { method: "DELETE", body: JSON.stringify({ actorId, adminPassword }) }); setUsers((items) => items.filter((user) => user.id !== id)); }
 
-  return { deleteListing, notifications, markRead, readSection, requestLoan, lend, entries, catalogError, messagesError, searchPeople, startChat, saveCatalog, verifyAdmin, listings, loans, reports, conversations, users, hydrated: localReady, loansLoading, loansError, loanStates, signOut, stats, addListing, updateStatus, reportListing, confirmLoan, resolveReport, sendMessage, authenticate, addUser, updateUser, toggleUser, deleteUser };
+  return { editListing: (id:number, listing: Omit<Listing,"id"|"owner"|"mine"|"accent"|"icon">) => changeListing({...listing,id,action:"edit"}), deleteListing, notifications, markRead, readSection, requestLoan, lend, entries, catalogError, messagesError, searchPeople, startChat, saveCatalog, verifyAdmin, listings, loans, reports, conversations, users, hydrated: localReady, loansLoading, loansError, loanStates, signOut, stats, addListing, updateStatus, reportListing, confirmLoan, resolveReport, sendMessage, authenticate, addUser, updateUser, toggleUser, deleteUser };
 }

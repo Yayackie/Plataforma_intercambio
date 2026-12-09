@@ -70,7 +70,15 @@ body, .app-shell { background: var(--background); color: var(--foreground); }
 .empty-state { min-height: 220px; border-radius: 10px; }
 .my-listings article { grid-template-columns: 44px minmax(0, 1fr) 180px; border-radius: 9px; }
 .mini-art { width: 40px; height: 40px; background: #edf4f1 !important; color: #00675f; border-radius: 7px; }
-.messages-shell { border-radius: 10px; grid-template-columns: 290px minmax(0, 1fr); }
+.messages-shell { border-radius: 10px; grid-template-columns: 290px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; height: max(280px, calc(100dvh - 240px)); }
+.messages-shell .chat-panel { min-height: 0; overflow: hidden; grid-template-rows: auto minmax(0, 1fr) auto; }
+.chat-panel > header { min-height: 68px; }
+.chat-stream { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.chat-compose-area { min-width: 0; background: var(--card, #fff); }
+.chat-compose-area .user-form-error { margin: 0; padding: 8px 16px; }
+.message-composer { min-height: 64px; flex-shrink: 0; }
+.message-composer input { min-width: 0; }
+.message-composer button { flex-shrink: 0; }
 .conversation-list { background: #fff; }
 .conversation-list > button { grid-template-columns: 38px minmax(0, 1fr); border-radius: 6px; }
 .conversation-list > button > span { min-width: 0; }
@@ -131,7 +139,7 @@ body, .app-shell { background: var(--background); color: var(--foreground); }
   .result-count { display: inline-flex; }
   .my-listings article { grid-template-columns: 40px minmax(0, 1fr); gap: 12px; }
   .my-listings article > button { grid-column: 1 / -1; width: 100%; }
-  .messages-shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 460px; }
+  .messages-shell { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 460px; }
   .conversation-list { display: grid; grid-template-columns: minmax(0, 1fr); max-height: 230px; }
   .conversation-search { display: flex; }
   .conversation-list > button { min-width: 0; }
@@ -219,3 +227,20 @@ body, .app-shell { background: var(--background); color: var(--foreground); }
 @media(max-width:640px){.notification-summary{align-items:flex-start;flex-direction:column}.my-listings .owned-listing{flex-wrap:wrap}.owned-listing-details{flex-basis:70%}.owned-listing>[data-slot=select-trigger]{width:100%}.mode-picker{grid-template-columns:1fr!important}.mode-picker button{padding:12px}.donation-card{padding:18px!important}}
 
 .listing-art:has(.resource-photo){height:180px!important;min-height:180px}.legacy-listings{padding:22px;border:1px solid #cddbd6;border-radius:12px;margin-bottom:28px}.legacy-listings h2{font-weight:600;margin-bottom:10px}.legacy-listings p{line-height:1.7;margin-bottom:16px}.legacy-listings article{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-top:1px solid #e1e8e4}.view-section+section[aria-label="Donaciones a la comunidad"]{margin-top:32px}
+
+/* A desktop conversation fills the available viewport; only its history scrolls.
+   Keep the heading, notices and composer outside the shrinking grid row. */
+@media (min-width: 641px) {
+  .main-area:has(.messages-view) { height: 100dvh; min-height: 0; display: flex; flex-direction: column; }
+  .main-area:has(.messages-view) > .topbar { flex-shrink: 0; }
+  .page-content:has(.messages-view) { width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 20px; }
+  .page-content:has(.messages-view) > .notification-summary { flex-shrink: 0; }
+  .messages-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .messages-view > .section-heading, .messages-view > [role=alert] { flex-shrink: 0; }
+  .messages-view > .messages-shell { flex: 1; min-height: 0; height: auto; }
+}
+.messages-shell > .conversation-list { min-height: 0; min-width: 0; }
+.chat-panel > header > div { min-width: 0; overflow-wrap: anywhere; }
+.chat-stream { overflow-x: hidden; scrollbar-gutter: stable; }
+.chat-compose-area { position: relative; flex-shrink: 0; }
+.chat-latest { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border); box-shadow: 0 2px 8px #0001; }

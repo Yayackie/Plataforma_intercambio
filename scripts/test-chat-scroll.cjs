@@ -1,0 +1,26 @@
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||require('node:path').join(require('node:os').homedir(),'.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright'));
+const assert=require('node:assert/strict');
+const base=process.env.CAMPUS_TEST_URL||'http://localhost:5173';
+if(new URL(base).hostname!=='localhost')throw Error('Local-only UI test.');
+(async()=>{const browser=await chromium.launch({headless:true,channel:'msedge'});try{
+ const page=await browser.newPage({viewport:{width:1440,height:900}}),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ const login=await page.request.post(base+'/api/session',{headers:{origin:base},data:{email:'prueba123@itesa.edu.mx',password:'Prueba123!'}});assert.equal(login.status(),200);
+ const messages=Array.from({length:180},(_,i)=>({id:i+1,from:i%2?'me':'them',text:'Mensaje ficticio '+(i+1)+' · '+('Texto largo para comprobar el historial. ').repeat(5),time:new Date().toISOString()}));let fail=false;
+ await page.route('**/api/messages',async route=>{const request=route.request(),body=request.method()==='PATCH'?request.postDataJSON():{};if(body.text){if(fail){await route.fulfill({status:503,json:{error:'Error de prueba. Intenta nuevamente.'}});return;}messages.push({id:messages.length+1,from:'me',text:body.text,time:new Date().toISOString()});}await route.fulfill({json:{conversations:[{id:987654,person:'Persona de prueba',email:'ficticio@itesa.edu.mx',avatar:'PP',unread:0,messages}]}});});
+ await page.route('**/api/notifications',route=>route.fulfill({json:{notifications:[{section:'mensajes',count:7,lastId:99}]}}));
+ await page.goto(base);await page.getByRole('button',{name:/^Mensajes/}).click();await page.locator('.bubble').last().waitFor();
+ async function geometry(){return page.evaluate(()=>{const s=document.querySelector('.chat-stream'),c=document.querySelector('.message-composer'),input=document.querySelector('input[aria-label="Mensaje"]'),r=input.getBoundingClientRect();return {scrollHeight:s.scrollHeight,clientHeight:s.clientHeight,scrollTop:s.scrollTop,composerBottom:c.getBoundingClientRect().bottom,inputTop:r.top,inputBottom:r.bottom,viewport:innerHeight,width:document.documentElement.scrollWidth,viewportWidth:innerWidth};});}
+ for(const viewport of [{width:1440,height:900},{width:1366,height:768},{width:1024,height:600}]){
+  await page.setViewportSize(viewport);await page.waitForFunction(()=>{const r=document.querySelector('input[aria-label="Mensaje"]').getBoundingClientRect();return r.bottom<=innerHeight&&r.top>=0;});
+  const g=await geometry();assert.ok(g.scrollHeight>g.clientHeight*4);assert.ok(g.clientHeight>100);assert.ok(g.composerBottom<=g.viewport);assert.ok(g.width<=g.viewportWidth);
+  await page.locator('.chat-stream').evaluate(s=>s.scrollTop=0);await page.locator('.chat-stream').hover();await page.mouse.wheel(0,650);await page.waitForFunction(()=>document.querySelector('.chat-stream').scrollTop>200);
+ }
+ await page.locator('.chat-stream').evaluate(s=>s.scrollTop=0);await page.getByRole('button',{name:'Ver mensajes recientes'}).waitFor();
+ messages.push({id:messages.length+1,from:'them',text:'Mensaje entrante simulado',time:new Date().toISOString()});await page.waitForFunction(()=>document.querySelectorAll('.bubble').length===181);assert.ok((await geometry()).scrollTop<20,'Reading position must survive incoming messages.');
+ await page.getByRole('button',{name:'Ver mensajes recientes'}).click();await page.waitForFunction(()=>{const s=document.querySelector('.chat-stream');return s.scrollHeight-s.scrollTop-s.clientHeight<5;});
+ await page.getByLabel('Mensaje',{exact:true}).fill('Mensaje enviado desde el campo visible');await page.getByRole('button',{name:'Enviar mensaje',exact:true}).click();await page.locator('.chat-stream').getByText('Mensaje enviado desde el campo visible',{exact:true}).waitFor();await page.waitForFunction(()=>{const s=document.querySelector('.chat-stream');return s.scrollHeight-s.scrollTop-s.clientHeight<5;});assert.equal(await page.getByLabel('Mensaje',{exact:true}).inputValue(),'');
+ fail=true;await page.getByLabel('Mensaje',{exact:true}).fill('Conservar borrador al fallar');await page.getByRole('button',{name:'Enviar mensaje',exact:true}).click();await page.getByRole('alert').getByText('Error de prueba. Intenta nuevamente.').waitFor();assert.ok((await geometry()).inputBottom<=600);assert.equal(await page.getByLabel('Mensaje',{exact:true}).inputValue(),'Conservar borrador al fallar');
+ await page.setViewportSize({width:1366,height:768});await page.screenshot({path:'outputs/chat-qa/escritorio.png',animations:'disabled'});
+ await page.setViewportSize({width:390,height:844});await page.locator('.sidebar').waitFor({state:'hidden'});await page.getByLabel('Mensaje',{exact:true}).scrollIntoViewIfNeeded();await page.getByLabel('Mensaje',{exact:true}).fill('También funciona en móvil');assert.ok((await geometry()).width<=390);await page.screenshot({path:'outputs/chat-qa/movil.png',animations:'disabled'});
+ assert.deepEqual(errors,[]);console.log('PASS: 180 long messages; desktop 1440/1366/1024; wheel scrolling; visible composer; incoming history position; latest button; send and error draft; mobile. All messages mocked, none sent to real users.');
+ }finally{await browser.close();}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -43,6 +43,17 @@ function load(name) {
  await assert.rejects(listings.createListing(a,{...draft,image:'javascript:alert(1)'}),e=>e.status===400);
  await listings.createListing(a,draft);const item=(await listings.getListings(b))[0];assert.ok(item.id>1000);assert.equal(item.image,image);assert.equal(item.ownerId,a.id);assert.equal(item.mine,false);
  await assert.rejects(listings.changeListing(b,{id:item.id,action:'status',status:'Cerrado'}),e=>e.status===409);
+ // Multi-photo edits preserve state and enforce owner, mode and loan restrictions.
+ await assert.rejects(listings.changeListing(b,{...draft,id:item.id,action:'edit',images:[image,image]}),e=>e.status===409);
+ await assert.rejects(listings.createListing(a,{...draft,images:Array(7).fill(image)}),e=>e.status===400);
+ await assert.rejects(listings.createListing(a,{...draft,images:['javascript:bad']}),e=>e.status===400);
+ await listings.changeListing(a,{...draft,id:item.id,action:'edit',title:'Editado',images:[image,image]});
+ let edited=(await listings.getListings(a)).find(i=>i.id===item.id);assert.equal(edited.title,'Editado');assert.equal(edited.images.length,2);assert.equal(edited.image,image);
+ await listings.changeListing(a,{id:item.id,action:'status',status:'Cerrado'});
+ await listings.changeListing(a,{...draft,id:item.id,action:'edit',images:[]});
+ edited=(await listings.getListings(a)).find(i=>i.id===item.id);assert.equal(edited.status,'Cerrado');assert.equal(edited.images.length,0);
+ await listings.changeListing(a,{id:item.id,action:'status',status:'Disponible'});
+
  await listings.changeListing(b,{id:item.id,action:'request'});await listings.changeListing(c,{id:item.id,action:'request'});
  assert.equal((await listings.getListings(a))[0].applicants.length,2);assert.equal((await listings.getListings(b))[0].applicants.length,0);
  await assert.rejects(listings.changeListing(b,{id:item.id,action:'request'}),e=>e.status===409);
@@ -51,6 +62,7 @@ function load(name) {
  await listings.changeListing(a,{id:item.id,action:'lend',recipientId:b.id});
  await assert.rejects(listings.changeListing(a,{id:item.id,action:'lend',recipientId:c.id}),e=>e.status===409);
  assert.equal((await listings.getListings(c))[0].status,'Prestado');
+ await assert.rejects(listings.changeListing(a,{...draft,id:item.id,action:'edit'}),e=>e.status===409);
  await assert.rejects(listings.changeListing(c,{id:item.id,action:'request'}),e=>e.status===409);
  const loan=(await loans.getLoans(b)).loans.find(l=>l.listingId===item.id);await assert.rejects(loans.confirmReturn(a,loan.id),e=>e.status===409);
  await loans.confirmReturn(b,loan.id);assert.equal((await listings.getListings(c))[0].status,'Prestado');await loans.confirmReturn(a,loan.id);assert.equal((await listings.getListings(c))[0].status,'Disponible');

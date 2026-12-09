@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 import "./minimal.css";
 import "./appearance.css";
+import "./publications.css";
 import { AppTheme } from "@/components/app/theme-provider";
 
 export const metadata: Metadata = {

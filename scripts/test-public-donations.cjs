@@ -66,6 +66,22 @@ function load(name) {
  await pub.publishDonation(a,{title:'Material nuevo',description:'Descripción',condition:'Bueno'});
  const own=(await pub.getPublicDonations(a)).find(o=>o.title==='Material nuevo');assert.equal(own.demo,false);
  await pub.actOnPublicDonation(a,{id:own.id,action:'withdraw'});assert.ok(!(await pub.getPublicDonations(b)).some(o=>o.id===own.id));
+
+ const photo='data:image/png;base64,iVBORw0KGgo=';
+ await assert.rejects(pub.actOnPublicDonation(b,{id:own.id,action:'restore'}),e=>e.status===409);
+ await pub.actOnPublicDonation(a,{id:own.id,action:'edit',title:'Donación editada',description:'Con galería',condition:'Excelente',images:[photo,photo]});
+ let edited=(await pub.getPublicDonations(a)).find(o=>o.id===own.id);assert.equal(edited.status,'Retirada');assert.equal(edited.images.length,2);
+ await pub.actOnPublicDonation(a,{id:own.id,action:'restore'});
+ assert.ok((await pub.getPublicDonations(b)).some(o=>o.id===own.id&&o.title==='Donación editada'));
+ await assert.rejects(pub.actOnPublicDonation(b,{id:own.id,action:'edit',title:'Ajena',description:'No',condition:'Bueno',images:[]}),e=>e.status===409);
+ await pub.actOnPublicDonation(b,{id:own.id,action:'request'});
+ await pub.actOnPublicDonation(a,{id:own.id,action:'select',recipientId:b.id});
+ await assert.rejects(pub.actOnPublicDonation(a,{id:own.id,action:'edit',title:'Asignada',description:'No',condition:'Bueno'}),e=>e.status===409);
+ const agreement=(await privateDonations.getDonations(b)).find(d=>d.title==='Donación editada');assert.equal(agreement.images.length,2);
+ await privateDonations.createDonation(a,{recipientId:b.id,title:'Fotos privadas',description:'Privadas',condition:'Bueno',images:[photo,photo]});
+ assert.equal((await privateDonations.getDonations(b)).find(d=>d.title==='Fotos privadas').images.length,2);
+ assert.ok(!(await privateDonations.getDonations(c)).some(d=>d.title==='Fotos privadas'));
+ console.log('PASS: gallery edits, owner authorization, restore, private photos and assigned-offer protection.');
  const hidden=await privateDonations.createDonation(a,{recipientId:b.id,title:'Privada',description:'No publicar',condition:'Bueno'});
  assert.ok(!(await pub.getPublicDonations(c)).some(o=>o.title==='Privada'));
  await pub.publishDonation(b,{title:'Oferta que se rechaza',description:'Regresa al catálogo',condition:'Bueno'});

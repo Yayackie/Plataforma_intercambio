@@ -1,3 +1,4 @@
+import { encodeImages, decodeImages } from "./image-validation";
 import "server-only";
 import { prepareDonationHistory } from "./activity-db";
 import { db } from "./users-db";
@@ -13,16 +14,17 @@ export async function prepareDonations() {
     CHECK(donor_id != recipient_id),
     CHECK(status IN ('Pendiente','Aceptada','Rechazada','Cancelada','Entrega informada','Entregada'))
   )`).run();
+  await db().prepare("CREATE TABLE IF NOT EXISTS direct_donation_images (donation_id INTEGER PRIMARY KEY, image TEXT NOT NULL)").run();
   await prepareDonationHistory();
 }
 export async function getDonations(actor: UserAccount): Promise<Donation[]> {
   await prepareDonations();
-  const rows = await db().prepare(`SELECT d.*, COALESCE(a.name,'Cuenta eliminada') AS donor_name,
+  const rows = await db().prepare(`SELECT d.*, im.image, COALESCE(a.name,'Cuenta eliminada') AS donor_name,
     COALESCE(b.name,'Cuenta eliminada') AS recipient_name FROM donations d
-    LEFT JOIN users a ON a.id=d.donor_id LEFT JOIN users b ON b.id=d.recipient_id
+    LEFT JOIN direct_donation_images im ON im.donation_id=d.id LEFT JOIN users a ON a.id=d.donor_id LEFT JOIN users b ON b.id=d.recipient_id
     WHERE d.donor_id=? OR d.recipient_id=? ORDER BY d.id DESC`).bind(actor.id, actor.id).all<Record<string, unknown>>();
   return rows.results.map(r => ({ id: Number(r.id), title: String(r.title), description: String(r.description),
-    condition: String(r.condition), donorId: Number(r.donor_id), recipientId: Number(r.recipient_id),
+    images: decodeImages(r.image), condition: String(r.condition), donorId: Number(r.donor_id), recipientId: Number(r.recipient_id),
     donorName: String(r.donor_name), recipientName: String(r.recipient_name), status: r.status as DonationStatus,
     createdAt: String(r.created_at), updatedAt: String(r.updated_at) }));
 }
@@ -33,9 +35,11 @@ export async function createDonation(actor: UserAccount, input: Record<string, u
   if (!Number.isSafeInteger(recipientId) || recipientId === actor.id) throw new AccessError("Selecciona a otra persona.", 400);
   const recipient = await db().prepare("SELECT id FROM users WHERE id=? AND status='Activo' AND email LIKE '%@itesa.edu.mx'").bind(recipientId).first();
   if (!recipient) throw new AccessError("El destinatario no está disponible.", 404);
+  const image=encodeImages(input);
   const now = new Date().toISOString();
-  await db().prepare("INSERT INTO donations (donor_id,recipient_id,title,description,condition,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
-    .bind(actor.id, recipientId, title.trim(), description.trim(), condition, now, now).run();
+  await db().batch([db().prepare("INSERT INTO donations (donor_id,recipient_id,title,description,condition,created_at,updated_at) VALUES (?,?,?,?,?,?,?)")
+    .bind(actor.id, recipientId, title.trim(), description.trim(), condition, now, now),
+    db().prepare("INSERT INTO direct_donation_images(donation_id,image) SELECT last_insert_rowid(),? WHERE ? IS NOT NULL").bind(image,image)]);
 }
 export async function updateDonation(actor: UserAccount, id: unknown, action: unknown) {
   await prepareDonations();

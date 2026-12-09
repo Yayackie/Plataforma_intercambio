@@ -5,7 +5,7 @@ import { prepareDonations, validateArticle } from "./donations-db";
 import type { UserAccount } from "./marketplace-types";
 import type { PublicDonation } from "./public-donation-types";
 
-import { validateImage } from "./image-validation";
+import { encodeImages, decodeImages } from "./image-validation";
 export async function preparePublicDonations() {
   await prepareDonations();
   await db().prepare('CREATE TABLE IF NOT EXISTS donation_moderation (offer_id INTEGER PRIMARY KEY, hidden INTEGER NOT NULL DEFAULT 0)').run();
@@ -75,13 +75,13 @@ export async function getPublicDonations(actor: UserAccount): Promise<PublicDona
   const requests = await db().prepare(`SELECT r.*,u.name,u.status FROM donation_requests r JOIN users u ON u.id=r.user_id
     JOIN public_donations p ON p.id=r.offer_id WHERE p.donor_id=? OR r.user_id=?`).bind(actor.id,actor.id).all<Record<string,unknown>>();
   return rows.results.map(r => ({id:Number(r.id),donorId:Number(r.donor_id),donorName:String(r.name),title:String(r.title),description:String(r.description),condition:String(r.condition),
-    hidden:!!r.hidden,image:r.image?String(r.image):undefined,demo:!!r.demo_key,status:r.status as PublicDonation['status'],createdAt:String(r.created_at),
+    hidden:!!r.hidden,images:decodeImages(r.image),image:decodeImages(r.image)[0],demo:!!r.demo_key,status:r.status as PublicDonation['status'],createdAt:String(r.created_at),
     requested:requests.results.some(q=>q.offer_id===r.id && q.user_id===actor.id), selected:Number(r.selected_id)===actor.id,
     applicants:Number(r.donor_id)===actor.id ? requests.results.filter(q=>q.offer_id===r.id && q.status==='Activo').map(q=>({id:Number(q.user_id),name:String(q.name)})) : []}));
 }
 export async function publishDonation(actor: UserAccount, input: Record<string,unknown>) {
   await preparePublicDonations(); const article=validateArticle(input);
-  const image=validateImage(input.image);
+  const image=encodeImages(input);
   await db().batch([
     db().prepare('INSERT INTO public_donations(donor_id,title,description,condition,created_at) VALUES(?,?,?,?,?)').bind(actor.id,article.title,article.description,article.condition,new Date().toISOString()),
     db().prepare('INSERT INTO donation_images(offer_id,image) SELECT last_insert_rowid(),? WHERE ? IS NOT NULL').bind(image,image)
@@ -98,6 +98,23 @@ export async function actOnPublicDonation(actor: UserAccount, input: Record<stri
     if(!result.meta.changes) throw new AccessError('Ya solicitaste el artículo o no está disponible para ti.',409);
     return;
   }
+  if(action==='restore') {
+    const result=await db().prepare(`UPDATE public_donations SET status='Disponible' WHERE id=? AND donor_id=? AND status='Retirada'
+      AND NOT EXISTS(SELECT 1 FROM donation_moderation WHERE offer_id=public_donations.id AND hidden=1)`).bind(id,actor.id).run();
+    if(!result.meta.changes) throw new AccessError('No puedes restaurar esta publicación.',409);
+    return;
+  }
+  if(action==='edit') {
+    const article=validateArticle(input),image=encodeImages(input),token=crypto.randomUUID();
+    const result=await db().batch([
+      db().prepare(`UPDATE public_donations SET title=?,description=?,condition=?,selection_token=? WHERE id=? AND donor_id=? AND status IN ('Disponible','Retirada')
+        AND NOT EXISTS(SELECT 1 FROM donation_moderation WHERE offer_id=public_donations.id AND hidden=1)`).bind(article.title,article.description,article.condition,token,id,actor.id),
+      db().prepare(`INSERT INTO donation_images(offer_id,image) SELECT id,? FROM public_donations WHERE id=? AND selection_token=?
+        ON CONFLICT(offer_id) DO UPDATE SET image=excluded.image`).bind(image??'[]',id,token)
+    ]);
+    if(!result[0].meta.changes) throw new AccessError('No puedes editar una donación asignada, bloqueada o ajena.',409);
+    return;
+  }
   if(action==='withdraw') {
     const result=await db().prepare("UPDATE public_donations SET status='Retirada' WHERE id=? AND donor_id=? AND status='Disponible'").bind(id,actor.id).run();
     if(!result.meta.changes) throw new AccessError('No puedes retirar esta publicación.',409);
@@ -112,6 +129,7 @@ export async function actOnPublicDonation(actor: UserAccount, input: Record<stri
     db().prepare(`INSERT INTO donations(donor_id,recipient_id,title,description,condition,status,created_at,updated_at)
       SELECT donor_id,selected_id,title,description,condition,'Pendiente',?,? FROM public_donations WHERE id=? AND selection_token=?`).bind(now,now,id,token),
     db().prepare('UPDATE public_donations SET donation_id=last_insert_rowid() WHERE id=? AND selection_token=?').bind(id,token),
+    db().prepare(`INSERT INTO direct_donation_images(donation_id,image) SELECT p.donation_id,im.image FROM public_donations p JOIN donation_images im ON im.offer_id=p.id WHERE p.id=? AND p.selection_token=?`).bind(id,token),
   ]);
   if(!result[0].meta.changes) throw new AccessError('No se pudo seleccionar: revisa la solicitud o actualiza el estado del artículo.',409);
 }

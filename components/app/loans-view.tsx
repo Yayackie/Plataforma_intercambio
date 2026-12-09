@@ -1,4 +1,5 @@
 "use client";
+import { PublicationBadge } from "./publication-badge";
 import { useState } from "react";
 import { CalendarClock, Check, Clock3, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -20,10 +21,13 @@ export function LoansView({ loans, onConfirm }: { loans: Loan[]; onConfirm: (id:
     {!loans.length && <div className="empty-state"><p>No tienes préstamos registrados.</p></div>}
     <div className="loan-grid">{loans.map((loan) => {
       const complete = loan.ownerConfirmed && loan.borrowerConfirmed;
+      const today=new Date();const due=new Date(loan.due+'T00:00:00');
+      const days=Math.round((Date.UTC(due.getFullYear(),due.getMonth(),due.getDate())-Date.UTC(today.getFullYear(),today.getMonth(),today.getDate()))/86400000);
+      const deadline=complete?'Devolución completa':days<0?'Vencido':days<=2?'Por vencer':'En plazo';
       const mine = loan.role === "owner" ? loan.ownerConfirmed : loan.borrowerConfirmed;
       const waiting = loan.role === "owner" && !loan.borrowerConfirmed;
       return <article key={loan.id} className={`loan-card ${complete ? "complete" : ""}`}><div className="loan-top"><span className="loan-icon">{complete ? <Check /> : <RotateCcw />}</span><div><p className="eyebrow">{complete ? "DEVOLUCIÓN COMPLETA" : loan.role === "owner" ? "TÚ PRESTASTE" : "TIENES PRESTADO"}</p><h3>{loan.item}</h3><p>Con {loan.counterpart}</p></div><span className="due"><CalendarClock /> {loan.due}</span></div>
-      <div className="confirmation-flow"><div className={loan.borrowerConfirmed ? "done" : ""}><span>{loan.borrowerConfirmed ? <Check /> : <Clock3 />}</span><strong>Quien recibió</strong><small>{loan.borrowerConfirmed ? "Devolución informada" : "Debe devolver el artículo"}</small></div><i /><div className={loan.ownerConfirmed ? "done" : ""}><span>{loan.ownerConfirmed ? <Check /> : <Clock3 />}</span><strong>Dueño del artículo</strong><small>{loan.ownerConfirmed ? "Recepción confirmada" : "Recepción pendiente"}</small></div></div>
+      <div className="publication-labels"><PublicationBadge label="Préstamo"/><PublicationBadge label={deadline}/>{!complete&&days>=0&&days<=2&&<small>{days===0?"Se devuelve hoy":days===1?"Se devuelve mañana":"Se devuelve en 2 días"}</small>}</div><div className="confirmation-flow"><div className={loan.borrowerConfirmed ? "done" : ""}><span>{loan.borrowerConfirmed ? <Check /> : <Clock3 />}</span><strong>Quien recibió</strong><small>{loan.borrowerConfirmed ? "Devolución informada" : "Debe devolver el artículo"}</small></div><i /><div className={loan.ownerConfirmed ? "done" : ""}><span>{loan.ownerConfirmed ? <Check /> : <Clock3 />}</span><strong>Dueño del artículo</strong><small>{loan.ownerConfirmed ? "Recepción confirmada" : "Recepción pendiente"}</small></div></div>
       <Progress value={complete ? 100 : loan.borrowerConfirmed ? 50 : 0} />
       {!complete && loan.borrowerConfirmed && <p className="return-pending" role="status">Pendiente de confirmación del dueño. El artículo sigue prestado.</p>}
       <Button disabled={busy || mine || complete || waiting} onClick={() => { setSelected(loan); setError(""); }}>{complete ? "Devolución completada" : mine ? "Esperando confirmación del dueño" : waiting ? "Esperando que informen la devolución" : loan.role === "owner" ? "Confirmar que recibí el artículo" : "Informar que lo devolví"}</Button></article>;

@@ -1,4 +1,4 @@
-import { validateImage } from "./image-validation";
+import { encodeImages, decodeImages } from "./image-validation";
 import "server-only";
 import { db } from "./users-db";
 import { AccessError } from "./session";
@@ -48,13 +48,19 @@ export async function getListings(actor: UserAccount): Promise<Listing[]> {
     title:String(r.title),description:String(r.description),category:String(r.category),career:String(r.career),semester:Number(r.semester),
     condition:String(r.condition),mode:r.mode as Listing['mode'],status:r.lent?'Prestado':r.status as Listing['status'],
     price:r.price===null?undefined:Number(r.price),returnDays:r.return_days===null?undefined:Number(r.return_days),
-    image:r.image?String(r.image):undefined,hidden:!!r.hidden,accent:'#e4f3ee',icon:'box',
+    images:decodeImages(r.image),image:decodeImages(r.image)[0],hidden:!!r.hidden,accent:'#e4f3ee',icon:'box',
     requested:requests.results.some(q=>q.listing_id===r.id && q.user_id===actor.id),
     applicants:r.owner_id===actor.id?requests.results.filter(q=>q.listing_id===r.id).map(q=>({id:Number(q.user_id),name:String(q.name)})):[] }));
 }
 
 export async function createListing(actor: UserAccount,input: Record<string,unknown>) {
   await prepareListings(); const article=validateArticle(input);
+  const {mode,price,returnDays,semester,category,career,image}=await validateListing(input);
+  await db().prepare(`INSERT INTO listings(owner_id,title,description,category,career,semester,condition,mode,price,return_days,image,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(actor.id,article.title,article.description,category,career,semester,article.condition,mode,mode==='Venta'?price:null,mode==='Préstamo'?returnDays:null,image,new Date().toISOString()).run();
+}
+
+async function validateListing(input: Record<string,unknown>) {
   const {mode,price,returnDays,semester,category,career}=input;
   if(mode!=='Venta' && mode!=='Préstamo') throw new AccessError('Modalidad inválida.',400);
   if(mode==='Venta' && (typeof price!=='number' || !Number.isFinite(price) || price<0 || price>10000000)) throw new AccessError('Indica un precio válido.',400);
@@ -62,15 +68,24 @@ export async function createListing(actor: UserAccount,input: Record<string,unkn
   if(!Number.isInteger(semester) || Number(semester)<1 || Number(semester)>9) throw new AccessError('Semestre inválido.',400);
   const catalog=await getCatalog();
   if(!catalog.some(e=>e.kind==='career' && e.enabled && e.name===career) || !catalog.some(e=>e.kind==='category' && e.enabled && e.name===category)) throw new AccessError('Selecciona una carrera y categoría disponibles.',400);
-  const image=validateImage(input.image);
-  await db().prepare(`INSERT INTO listings(owner_id,title,description,category,career,semester,condition,mode,price,return_days,image,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
-    .bind(actor.id,article.title,article.description,category,career,semester,article.condition,mode,mode==='Venta'?price:null,mode==='Préstamo'?returnDays:null,image,new Date().toISOString()).run();
+  const image=encodeImages(input);
+  return {mode,price,returnDays,semester,category,career,image};
 }
 
 export async function changeListing(actor: UserAccount,input: Record<string,unknown>) {
   await prepareListings(); await getLoans(actor);
   const {id,action,recipientId,status}=input;
   if(!Number.isSafeInteger(id)) throw new AccessError('Publicación inválida.',400);
+  if(action==='edit') {
+    const article=validateArticle(input);
+    const {mode,price,returnDays,semester,category,career,image}=await validateListing(input);
+    const result=await db().prepare(`UPDATE listings SET title=?,description=?,condition=?,category=?,career=?,semester=?,price=?,return_days=?,image=?
+      WHERE id=? AND owner_id=? AND mode=? AND hidden=0
+      AND NOT EXISTS(SELECT 1 FROM loans WHERE listing_id=listings.id AND owner_confirmed=0)`)
+      .bind(article.title,article.description,article.condition,category,career,semester,mode==='Venta'?price:null,mode==='Préstamo'?returnDays:null,image,id,actor.id,mode).run();
+    if(!result.meta.changes) throw new AccessError('No puedes editar una publicación bloqueada, ajena o con un préstamo en curso.',409);
+    return;
+  }
   if(action==='request') {
     const result=await db().prepare(`INSERT INTO loan_requests(listing_id,user_id,created_at)
       SELECT l.id,?,? FROM listings l JOIN users u ON u.id=l.owner_id WHERE l.id=? AND l.owner_id!=?
