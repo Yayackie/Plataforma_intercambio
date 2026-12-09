@@ -15,6 +15,7 @@ export async function prepareDonations() {
     CHECK(status IN ('Pendiente','Aceptada','Rechazada','Cancelada','Entrega informada','Entregada'))
   )`).run();
   await db().prepare("CREATE TABLE IF NOT EXISTS direct_donation_images (donation_id INTEGER PRIMARY KEY, image TEXT NOT NULL)").run();
+  await db().prepare("CREATE TABLE IF NOT EXISTS dismissed_donations (donation_id INTEGER NOT NULL, user_id INTEGER NOT NULL, PRIMARY KEY(donation_id,user_id))").run();
   await prepareDonationHistory();
 }
 export async function getDonations(actor: UserAccount): Promise<Donation[]> {
@@ -22,7 +23,9 @@ export async function getDonations(actor: UserAccount): Promise<Donation[]> {
   const rows = await db().prepare(`SELECT d.*, im.image, COALESCE(a.name,'Cuenta eliminada') AS donor_name,
     COALESCE(b.name,'Cuenta eliminada') AS recipient_name FROM donations d
     LEFT JOIN direct_donation_images im ON im.donation_id=d.id LEFT JOIN users a ON a.id=d.donor_id LEFT JOIN users b ON b.id=d.recipient_id
-    WHERE d.donor_id=? OR d.recipient_id=? ORDER BY d.id DESC`).bind(actor.id, actor.id).all<Record<string, unknown>>();
+    WHERE (d.donor_id=? OR d.recipient_id=?) AND NOT EXISTS
+      (SELECT 1 FROM dismissed_donations x WHERE x.donation_id=d.id AND x.user_id=?)
+    ORDER BY d.id DESC`).bind(actor.id, actor.id, actor.id).all<Record<string, unknown>>();
   return rows.results.map(r => ({ id: Number(r.id), title: String(r.title), description: String(r.description),
     images: decodeImages(r.image), condition: String(r.condition), donorId: Number(r.donor_id), recipientId: Number(r.recipient_id),
     donorName: String(r.donor_name), recipientName: String(r.recipient_name), status: r.status as DonationStatus,
@@ -44,6 +47,13 @@ export async function createDonation(actor: UserAccount, input: Record<string, u
 export async function updateDonation(actor: UserAccount, id: unknown, action: unknown) {
   await prepareDonations();
   if (!Number.isSafeInteger(id)) throw new AccessError("Donación inválida.", 400);
+  if (action === "dismiss") {
+    const result = await db().prepare(`INSERT OR IGNORE INTO dismissed_donations(donation_id,user_id)
+      SELECT id,? FROM donations WHERE id=? AND (donor_id=? OR recipient_id=?)
+      AND status IN ('Rechazada','Cancelada','Entregada')`).bind(actor.id,id,actor.id,actor.id).run();
+    if (!result.meta.changes) throw new AccessError("Solo puedes quitar de tu lista una donación terminada en la que participaste.",409);
+    return;
+  }
   const row = await db().prepare("SELECT * FROM donations WHERE id=? AND (donor_id=? OR recipient_id=?)").bind(id, actor.id, actor.id).first<Record<string, unknown>>();
   if (!row) throw new AccessError("No tienes acceso a esta donación.", 403);
   const rules: Record<DonationAction, {role: string; from: DonationStatus[]; to: DonationStatus}> = {

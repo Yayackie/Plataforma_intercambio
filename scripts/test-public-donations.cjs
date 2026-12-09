@@ -101,6 +101,35 @@ function load(name) {
  database.exec('DROP TRIGGER donation_rejected_reopens_offer');database.prepare("UPDATE donations SET status='Rechazada' WHERE id=?").run(historical.donation_id);
  assert.equal((await pub.getPublicDonations(a)).find(o=>o.id===reopening.id).status,'Disponible');
  const privateGift=(await privateDonations.getDonations(b)).find(d=>d.title==='Privada');await privateDonations.updateDonation(b,privateGift.id,'reject');assert.ok(!(await pub.getPublicDonations(c)).some(o=>o.title==='Privada'));
+
+ // A participant can hide only a finished agreement, and only from their own view.
+ await assert.rejects(privateDonations.updateDonation(c,privateGift.id,'dismiss'),e=>e.status===409);
+ await privateDonations.updateDonation(b,privateGift.id,'dismiss');
+ assert.ok(!(await privateDonations.getDonations(b)).some(d=>d.id===privateGift.id));
+ assert.ok((await privateDonations.getDonations(a)).some(d=>d.id===privateGift.id));
+ assert.equal(database.prepare('SELECT status FROM donations WHERE id=?').get(privateGift.id).status,'Rechazada');
+ await assert.rejects(privateDonations.updateDonation(b,agreement.id,'dismiss'),e=>e.status===409);
+ // Withdrawing a request must not remove anyone else's request or an active agreement.
+ await pub.publishDonation(a,{title:'Solicitud retirable',description:'Prueba de permisos',condition:'Bueno'});
+ const removable=(await pub.getPublicDonations(a)).find(o=>o.title==='Solicitud retirable');
+ await pub.actOnPublicDonation(b,{id:removable.id,action:'request'});
+ await pub.actOnPublicDonation(c,{id:removable.id,action:'request'});
+ await assert.rejects(pub.actOnPublicDonation(a,{id:removable.id,action:'cancel-request'}),e=>e.status===409);
+ await pub.actOnPublicDonation(b,{id:removable.id,action:'cancel-request'});
+ let pending=(await pub.getPublicDonations(a)).find(o=>o.id===removable.id);
+ assert.equal(pending.applicants.length,1);assert.equal(pending.applicants[0].id,c.id);
+ await assert.rejects(pub.actOnPublicDonation(a,{id:removable.id,action:'select',recipientId:b.id}),e=>e.status===409);
+ await pub.actOnPublicDonation(b,{id:removable.id,action:'request'});
+ await pub.actOnPublicDonation(a,{id:removable.id,action:'select',recipientId:b.id});
+ await assert.rejects(pub.actOnPublicDonation(b,{id:removable.id,action:'cancel-request'}),e=>e.status===409);
+ await pub.actOnPublicDonation(c,{id:removable.id,action:'cancel-request'});
+ const kept=(await privateDonations.getDonations(b)).find(d=>d.title==='Solicitud retirable');
+ assert.equal(kept.status,'Pendiente');
+ await privateDonations.updateDonation(a,kept.id,'cancel');
+ await pub.actOnPublicDonation(b,{id:removable.id,action:'cancel-request'});
+ await privateDonations.updateDonation(b,kept.id,'dismiss');
+ assert.ok((await privateDonations.getDonations(a)).some(d=>d.id===kept.id));
+ console.log('PASS: request withdrawal, reapplication, selection protection, per-user dismissal and retained agreements.');
  const loans=load('loans-db');const snapshot=await loans.getLoans(a);const loan=snapshot.loans.find(l=>l.role==='owner');
  await loans.confirmReturn(b,loan.id);await loans.confirmReturn(a,loan.id);
  assert.ok((await activity.getActivity(a.id)).some(e=>e.category==='Préstamo'&&e.detail.includes('confirmada')));

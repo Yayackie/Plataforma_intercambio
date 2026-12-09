@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants } from "node:fs";
 import path from "node:path";
-import { projectRoot } from "./sites-env.mjs";
-import { readExecutionProfile } from "./execution-profile.mjs";
+import { projectRoot } from "./local-env.mjs";
+
 
 if (!process.env.npm_execpath) {
   throw new Error("Run this installer with npm run install:ci.");
@@ -17,13 +17,6 @@ if (![
   process.env.SHARP_IGNORE_GLOBAL_LIBVIPS = "1";
 }
 
-if (readExecutionProfile() === "managed-linux") {
-  const result = spawnSync("bash", [path.join(projectRoot, "scripts/install-ci.sh")], {
-    stdio: "inherit",
-  });
-  if (result.error) throw result.error;
-  process.exit(result.status ?? 1);
-}
 
 // Invoke npm's JavaScript entrypoint, avoiding platform-specific shell shims.
 const installed = spawnSync(
@@ -49,3 +42,4 @@ try {
   console.error("npm ci exited successfully but the local vinext executable is unavailable.");
   process.exitCode = 69;
 }
+

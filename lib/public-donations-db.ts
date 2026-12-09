@@ -90,6 +90,14 @@ export async function publishDonation(actor: UserAccount, input: Record<string,u
 export async function actOnPublicDonation(actor: UserAccount, input: Record<string,unknown>) {
   await preparePublicDonations(); const {id,action,recipientId}=input;
   if (!Number.isSafeInteger(id)) throw new AccessError('Artículo inválido.',400);
+  if (action === 'cancel-request') {
+    const result = await db().prepare(`DELETE FROM donation_requests WHERE offer_id=? AND user_id=?
+      AND NOT EXISTS (SELECT 1 FROM public_donations p JOIN donations d ON d.id=p.donation_id
+        WHERE p.id=donation_requests.offer_id AND p.selected_id=?
+        AND d.status IN ('Pendiente','Aceptada','Entrega informada'))`).bind(id,actor.id,actor.id).run();
+    if (!result.meta.changes) throw new AccessError('La solicitud ya no existe o tiene una entrega en curso. Revisa la donación antes de retirarla.',409);
+    return;
+  }
   if (action==='request') {
     const result=await db().prepare(`INSERT INTO donation_requests(offer_id,user_id,created_at)
       SELECT p.id,?,? FROM public_donations p JOIN users u ON u.id=p.donor_id
